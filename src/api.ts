@@ -1,9 +1,19 @@
-const API_URL = import.meta.env.VITE_API_URL as string;
+const RAW_API_URL = import.meta.env.VITE_API_URL as string;
+// Ensure no trailing slash on base
+const API_URL = RAW_API_URL.replace(/\/$/, '');
+
+// Mask helper for tokens in logs
+function maskToken(tok?: string | null) {
+  if (!tok) return '(none)';
+  if (tok.length <= 10) return tok.replace(/./g, '*');
+  return tok.slice(0, 5) + '…' + tok.slice(-5);
+}
 
 export interface AssignmentBody {
   title: string;
   description?: string;
   dueDate?: string; // ISO
+  s3Key?: string; // optional when creating
 }
 
 export interface Assignment {
@@ -29,23 +39,7 @@ export interface GradeEntry {
   feedback?: string;
 }
 
-// ---------- Local storage helpers ----------
-function lsGet<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function lsSet<T>(key: string, value: T): void {
-  localStorage.setItem(key, JSON.stringify(value));
-}
-
-function genId(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
+// (Local storage helpers removed — now using backend for data)
 
 // ---------- Upload/Download via Lambda Function URL ----------
 export async function getUploadUrl(
@@ -54,6 +48,9 @@ export async function getUploadUrl(
   mime: string,
   idToken: string
 ): Promise<{ key: string; url: string }> {
+  // [DEBUG] entry log
+  // eslint-disable-next-line no-console
+  console.log('[DEBUG] getUploadUrl() entered', { folder, filename, mime, API_URL });
   const res = await fetch(`${API_URL}/upload-url`, {
     method: 'POST',
     headers: {
@@ -77,6 +74,9 @@ export async function putFile(signedUrl: string, file: File): Promise<true> {
 }
 
 export async function getDownloadUrl(key: string): Promise<{ url: string }> {
+  // [DEBUG] entry log
+  // eslint-disable-next-line no-console
+  console.log('[DEBUG] getDownloadUrl() entered', { key, API_URL });
   const res = await fetch(`${API_URL}/download-url`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -86,64 +86,180 @@ export async function getDownloadUrl(key: string): Promise<{ url: string }> {
   return res.json();
 }
 
-// ---------- Local data (no external APIs except upload/download) ----------
-const ASSIGNMENTS_KEY = 'assignments';
-const SUBMISSIONS_KEY = 'submissions';
-
-export async function listAssignments(_accessToken: string) {
-  return lsGet<Assignment[]>(ASSIGNMENTS_KEY, []);
+// ---------- Backend data via Function URL ----------
+function buildUrl(path: string): string {
+  // path expected like '/assignment/list'
+  return `${API_URL}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
-export async function createAssignment(_accessToken: string, body: AssignmentBody) {
-  const list = lsGet<Assignment[]>(ASSIGNMENTS_KEY, []);
-  const created: Assignment = {
-    id: genId(),
-    title: body.title,
-    description: body.description,
-    dueDate: body.dueDate,
+async function postJSON<T>(path: string, body?: any, token?: string | null): Promise<T> {
+  const url = buildUrl(path);
+  const method = 'POST';
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
-  list.push(created);
-  lsSet(ASSIGNMENTS_KEY, list);
-  return created;
+  const requestInit: RequestInit = {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+  };
+
+  // [DEBUG] function entry and request details
+  // eslint-disable-next-line no-console
+  console.log('[DEBUG] postJSON() entered', {
+    url,
+    method,
+    headers: {
+      ...headers,
+      ...(headers.Authorization ? { Authorization: `Bearer ${maskToken(token)}` } : {}),
+    },
+    bodyBeforeStringify: body ?? null,
+  });
+
+  let res: Response;
+  try {
+    res = await fetch(url, requestInit);
+  } catch (err: any) {
+    // eslint-disable-next-line no-console
+    console.error('[DEBUG] postJSON() network error', {
+      url,
+      method,
+      errorName: err?.name,
+      message: err?.message,
+      isTypeError: err instanceof TypeError,
+    });
+    throw err;
+  }
+
+  // [DEBUG] response status + text (from clone)
+  try {
+    const text = await res.clone().text();
+    // eslint-disable-next-line no-console
+    console.log('[DEBUG] postJSON() response', { url, status: res.status, ok: res.ok, text: text?.slice(0, 500) });
+  } catch {
+    // eslint-disable-next-line no-console
+    console.log('[DEBUG] postJSON() response (no text available)', { url, status: res.status, ok: res.ok });
+  }
+
+  if (!res.ok) {
+    let msg: string | undefined;
+    try { msg = await res.text(); } catch {}
+    throw new Error(`${url} failed: ${res.status}${msg ? ` - ${msg.slice(0,200)}` : ''}`);
+  }
+  return res.json() as Promise<T>;
 }
 
-export async function getSubmissions(_accessToken: string, assignmentId: string) {
-  const subs = lsGet<Submission[]>(SUBMISSIONS_KEY, []);
-  return subs.filter((s) => s.assignmentId === assignmentId);
+export async function listAssignments(accessToken: string) {
+  // [DEBUG] entry for listAssignments
+  // eslint-disable-next-line no-console
+  console.log('[DEBUG] listAssignments() called', { tokenPresent: !!accessToken, tokenMasked: maskToken(accessToken) });
+  // Teacher vs student body
+  const email = localStorage.getItem('email');
+  const teacherEmail = 'sohamb2005@gmail.com';
+  const isTeacher = email === teacherEmail;
+  const body = isTeacher ? { userId: email } : { mode: 'all' };
+  // eslint-disable-next-line no-console
+  console.log('[DEBUG] listAssignments() request body', body);
+  const raw = await postJSON<any[]>('/assignment/list', body, accessToken);
+  // Normalize to our Assignment shape: ensure `id` exists (fallback to assignmentId) and map common alt keys
+  const normalized: Assignment[] = raw.map((it, idx) => {
+    const id = it?.id ?? it?.assignmentId ?? it?.assignmentID ?? it?.pk ?? it?.key;
+    const title = it?.title ?? it?.name ?? `Untitled ${idx+1}`;
+    const description = it?.description;
+    const dueDate = it?.dueDate ?? it?.due_date ?? it?.due;
+    const fileKey = it?.fileKey ?? it?.s3Key ?? it?.assignmentKey;
+    if (!id) {
+      // eslint-disable-next-line no-console
+      console.warn('[DEBUG] listAssignments() item missing id-like field', it);
+    }
+    return { id, title, description, dueDate, fileKey } as Assignment;
+  });
+  // eslint-disable-next-line no-console
+  console.log('[DEBUG] listAssignments() normalized', { count: normalized.length, sample: normalized.slice(0,3) });
+  return normalized;
 }
 
-export async function recordSubmission(assignmentId: string, studentId: string, fileKey: string) {
-  const subs = lsGet<Submission[]>(SUBMISSIONS_KEY, []);
-  subs.push({
+export async function createAssignment(accessToken: string, body: AssignmentBody) {
+  // [DEBUG] entry for createAssignment
+  // eslint-disable-next-line no-console
+  console.log('[DEBUG] createAssignment() called', { tokenPresent: !!accessToken, tokenMasked: maskToken(accessToken), body, s3Key: body?.s3Key });
+  const userId = localStorage.getItem('email');
+  return postJSON<Assignment>('/assignment/create', { ...body, userId }, accessToken);
+}
+
+export async function getSubmissions(accessToken: string, assignmentId: string) {
+  // [DEBUG]
+  // eslint-disable-next-line no-console
+  console.log('[DEBUG] getSubmissions() called', { assignmentId });
+  const raw = await postJSON<any[]>('/submission/list', { assignmentId }, accessToken);
+  // eslint-disable-next-line no-console
+  console.log('[DEBUG] getSubmissions() raw', { count: raw?.length ?? 0, sample: raw?.slice?.(0,3) });
+  const normalized: Submission[] = (raw || []).map((s: any) => ({
+    assignmentId: s.assignmentId ?? s.assignmentID ?? s.assignment_id ?? s.aid,
+    studentId: s.studentId ?? s.userId ?? s.email ?? s.uid,
+    submittedAt: s.submittedAt ?? s.submitted_at ?? s.createdAt ?? s.created_at ?? new Date().toISOString(),
+    fileKey: s.fileKey ?? s.s3Key ?? s.key ?? s.path,
+    grade: s.grade,
+    feedback: s.feedback,
+  }));
+  // eslint-disable-next-line no-console
+  console.log('[DEBUG] getSubmissions() normalized', { count: normalized.length, sample: normalized.slice(0,3) });
+  return normalized;
+}
+
+export async function recordSubmission(accessToken: string, assignmentId: string, studentId: string, fileKey: string) {
+  const userId = localStorage.getItem('email');
+  const payload = {
     assignmentId,
+    // Many backends standardize on userId; include both for compatibility
+    userId,
     studentId,
+    // Some backends expect s3Key instead of fileKey
+    s3Key: fileKey,
     fileKey,
     submittedAt: new Date().toISOString(),
-  });
-  lsSet(SUBMISSIONS_KEY, subs);
-  return true;
+  };
+  // eslint-disable-next-line no-console
+  console.log('[DEBUG] recordSubmission() payload', payload);
+  return postJSON<{ success: true }>('/submission/create', payload, accessToken);
 }
 
 export async function gradeSubmission(
-  _accessToken: string,
+  accessToken: string,
   assignmentId: string,
   studentId: string,
   grade: number,
   feedback: string
 ) {
-  const subs = lsGet<Submission[]>(SUBMISSIONS_KEY, []);
-  const idx = subs.findIndex((s) => s.assignmentId === assignmentId && s.studentId === studentId);
-  if (idx === -1) throw new Error('Submission not found');
-  subs[idx] = { ...subs[idx], grade, feedback };
-  lsSet(SUBMISSIONS_KEY, subs);
-  return subs[idx];
+  return postJSON<Submission>('/submission/grade', { assignmentId, studentId, grade, feedback }, accessToken);
 }
 
-export async function myGrades(_accessToken: string) {
+export async function myGrades(accessToken: string) {
   const studentId = localStorage.getItem('email');
   if (!studentId) return [];
-  const subs = lsGet<Submission[]>(SUBMISSIONS_KEY, []);
+  const subs = await postJSON<Submission[]>('/submission/of-student', { studentId, userId: studentId }, accessToken);
   return subs
-    .filter((s) => s.studentId === studentId && typeof s.grade === 'number')
+    .filter((s) => typeof s.grade === 'number')
     .map((s) => ({ assignmentId: s.assignmentId, grade: s.grade as number, feedback: s.feedback })) as GradeEntry[];
+}
+
+export async function submissionsOfStudent(accessToken: string, studentId: string) {
+  // [DEBUG] submissionsOfStudent entered
+  // eslint-disable-next-line no-console
+  console.log('[DEBUG] submissionsOfStudent() called', { studentId });
+  const raw = await postJSON<any[]>('/submission/of-student', { studentId, userId: studentId }, accessToken);
+  // eslint-disable-next-line no-console
+  console.log('[DEBUG] submissionsOfStudent() raw', { count: raw?.length ?? 0, sample: raw?.slice?.(0,3) });
+  const normalized: Submission[] = (raw || []).map((s: any) => ({
+    assignmentId: s.assignmentId ?? s.assignmentID ?? s.assignment_id ?? s.aid,
+    studentId: s.studentId ?? s.userId ?? s.email ?? s.uid,
+    submittedAt: s.submittedAt ?? s.submitted_at ?? s.createdAt ?? s.created_at ?? new Date().toISOString(),
+    fileKey: s.fileKey ?? s.s3Key ?? s.key ?? s.path,
+    grade: s.grade,
+    feedback: s.feedback,
+  }));
+  // eslint-disable-next-line no-console
+  console.log('[DEBUG] submissionsOfStudent() normalized', { count: normalized.length, sample: normalized.slice(0,3) });
+  return normalized;
 }

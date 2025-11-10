@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { listAssignments, myGrades, getDownloadUrl } from '../api';
+import { listAssignments, myGrades, getDownloadUrl, submissionsOfStudent, getSubmissions } from '../api';
 import { Button } from '../components/Button';
+import { Link } from 'react-router-dom';
 import { SubmitModal } from './SubmitModal';
 
 interface Assignment {
@@ -29,31 +30,96 @@ export const StudentDashboard: React.FC = () => {
 
   useEffect(() => {
     if (!accessToken) return;
-    listAssignments(accessToken).then(setAssignments).catch((e) => setError(e.message));
+    listAssignments(accessToken)
+      .then((data) => {
+        // eslint-disable-next-line no-console
+        console.log('[DEBUG] StudentDashboard assignments loaded', { count: data.length, sample: data.slice(0, 3) });
+        setAssignments(data);
+      })
+      .catch((e) => setError(e.message));
     myGrades(accessToken).then(setGrades).catch(() => {});
   }, [accessToken]);
 
   // Load submissions count for current student
-  const loadSubmissions = React.useCallback(() => {
+  const loadSubmissions = React.useCallback(async () => {
     try {
-      const raw = localStorage.getItem('submissions');
-      const sid = userId || localStorage.getItem('email');
-      if (!raw || !sid) {
-        setSubmissionsCount(0);
-        return;
+      if (!userId || !accessToken) { setSubmissionsCount(0); setSubmissionFileKeys({}); return; }
+      const subs = await submissionsOfStudent(accessToken, userId);
+      // Pick the latest submission per assignment (by submittedAt)
+      const latestByAssignment = new Map<string, any>();
+      for (const s of subs as any[]) {
+        const aid = s.assignmentId;
+        const prev = latestByAssignment.get(aid);
+        const curTime = s.submittedAt ? Date.parse(s.submittedAt) : 0;
+        const prevTime = prev?.submittedAt ? Date.parse(prev.submittedAt) : -1;
+        if (!prev || curTime >= prevTime) {
+          latestByAssignment.set(aid, s);
+        }
       }
-      const subs = JSON.parse(raw) as { assignmentId: string; studentId: string }[];
-      const unique = new Set<string>();
-      for (const s of subs) {
-        if (s.studentId === sid) unique.add(s.assignmentId);
-      }
-      setSubmissionsCount(unique.size);
+
+      setSubmissionsCount(latestByAssignment.size);
+
+      // Build map assignmentId -> file key (prefer s3Key, fallback fileKey)
+      const byAssignment: Record<string, string> = {};
+      latestByAssignment.forEach((s, aid) => {
+        const key = s.s3Key || s.fileKey;
+        if (key) byAssignment[aid] = key;
+      });
+      // eslint-disable-next-line no-console
+      console.log('[DEBUG] StudentDashboard latest submissions map', { size: Object.keys(byAssignment).length, entries: Object.entries(byAssignment).slice(0,5) });
+      setSubmissionFileKeys(byAssignment);
     } catch {
       setSubmissionsCount(0);
+      setSubmissionFileKeys({});
     }
-  }, [userId]);
+  }, [userId, accessToken]);
 
   useEffect(() => { loadSubmissions(); }, [loadSubmissions]);
+
+  const [submissionFileKeys, setSubmissionFileKeys] = useState<Record<string,string>>({});
+
+  // On-demand latest submission opener
+  const openLatestSubmission = React.useCallback(async (assignmentId: string) => {
+    try {
+      if (!accessToken || !userId) return;
+      // First, use the teacher-style method: fetch submissions for this assignmentId
+      const allForAssignment = await getSubmissions(accessToken, assignmentId);
+      const mine = (allForAssignment || []).filter((s: any) => (s.studentId === userId));
+      // eslint-disable-next-line no-console
+      console.log('[DEBUG] openLatestSubmission() via getSubmissions', { assignmentId, total: allForAssignment?.length || 0, mine: mine.length, sampleMine: mine.slice(0,3) });
+      let latest: any | null = null;
+      if (mine.length > 0) {
+        latest = mine.reduce((a: any, b: any) => {
+          const ta = a.submittedAt ? Date.parse(a.submittedAt) : 0;
+          const tb = b.submittedAt ? Date.parse(b.submittedAt) : 0;
+          return tb >= ta ? b : a;
+        });
+      } else {
+        // Fallback: student-wide fetch then filter by assignmentId (previous behavior)
+        const subs = await submissionsOfStudent(accessToken, userId);
+        const candidates = (subs || []).filter((s: any) => s.assignmentId === assignmentId);
+        // eslint-disable-next-line no-console
+        console.log('[DEBUG] openLatestSubmission() fallback student-wide', { assignmentId, total: subs?.length || 0, matched: candidates.length, sample: candidates.slice(0,3) });
+        if (candidates.length > 0) {
+          latest = candidates.reduce((a: any, b: any) => {
+            const ta = a.submittedAt ? Date.parse(a.submittedAt) : 0;
+            const tb = b.submittedAt ? Date.parse(b.submittedAt) : 0;
+            return tb >= ta ? b : a;
+          });
+        }
+      }
+      if (!latest) { alert('No submission found for this assignment.'); return; }
+      // eslint-disable-next-line no-console
+      console.log('[DEBUG] openLatestSubmission() latest chosen', latest);
+      const fileKey = (latest as any).s3Key || (latest as any).fileKey;
+      if (!fileKey) { alert('Submission has no file key.'); return; }
+      const { url } = await getDownloadUrl(fileKey);
+      window.open(url, '_blank');
+    } catch (e) {
+      // eslint-disable-next-line no-alert
+      alert('Failed to open submission.');
+    }
+  }, [accessToken, userId]);
 
   const openSubmit = (a: Assignment) => {
     setSelectedAssignment(a);
@@ -77,13 +143,6 @@ export const StudentDashboard: React.FC = () => {
     return map;
   }, [assignments]);
 
-  const openHeaderUpload = () => {
-    if (assignments[0]) {
-      setSelectedAssignment(assignments[0]);
-      setSubmitOpen(true);
-    }
-  };
-
   return (
     <div className="relative flex min-h-screen w-full font-display bg-[#f6f6f8] text-[#111318]">
       {/* Sidebar */}
@@ -98,10 +157,10 @@ export const StudentDashboard: React.FC = () => {
               <span className="material-symbols-outlined">dashboard</span>
               <p className="text-sm font-medium">Dashboard</p>
             </a>
-            <a className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-100" href="#">
+            <Link className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-100" to="/calendar">
               <span className="material-symbols-outlined">calendar_today</span>
               <p className="text-sm font-medium">Calendar</p>
-            </a>
+            </Link>
             <a className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-100" href="#">
               <span className="material-symbols-outlined">assignment</span>
               <p className="text-sm font-medium">All Assignments</p>
@@ -135,10 +194,6 @@ export const StudentDashboard: React.FC = () => {
               <p className="text-4xl font-black leading-tight tracking-[-0.033em]">Welcome back!</p>
               <p className="text-base text-[#616f89]">Keep up the great work!</p>
             </div>
-            <button onClick={openHeaderUpload} className="flex min-w-[84px] items-center justify-center gap-2 rounded-lg h-10 px-4 bg-[#2b6cee] text-white text-sm font-bold hover:bg-[#2b6cee]/90">
-              <span className="material-symbols-outlined">add</span>
-              <span className="truncate">Upload Assignment</span>
-            </button>
           </div>
 
           {error && <div className="text-red-600 text-sm mb-4">{error}</div>}
@@ -164,28 +219,16 @@ export const StudentDashboard: React.FC = () => {
                 <h2 className="text-[22px] font-bold tracking-[-0.015em] mb-4">Upcoming Assignments</h2>
                 <div className="flex flex-col divide-y divide-gray-200">
                   {assignments.map((a) => {
-                    const subsRaw = localStorage.getItem('submissions');
-                    let hasSubmission = false;
-                    let fileKey: string | undefined;
-                    if (subsRaw) {
-                      try {
-                        const subs = JSON.parse(subsRaw) as { assignmentId: string; studentId: string; fileKey: string }[];
-                        const studentId = localStorage.getItem('email');
-                        const found = subs.find(s => s.assignmentId === a.id && s.studentId === studentId);
-                        if (found) {
-                          hasSubmission = true;
-                          fileKey = found.fileKey;
-                        }
-                      } catch {}
-                    }
+                    const fileKey = submissionFileKeys[a.id];
                     const viewSubmission = async () => {
-                      if (!fileKey) return;
-                      try {
-                        const { url } = await getDownloadUrl(fileKey);
-                        window.open(url, '_blank');
-                      } catch (e) {
-                        console.error(e);
+                      if (fileKey) {
+                        try {
+                          const { url } = await getDownloadUrl(fileKey);
+                          window.open(url, '_blank');
+                          return;
+                        } catch (e) { /* fall through to on-demand */ }
                       }
+                      await openLatestSubmission(a.id);
                     };
                     return (
                       <div key={a.id} className="flex gap-4 py-4 justify-between items-center">
@@ -200,7 +243,7 @@ export const StudentDashboard: React.FC = () => {
                         </div>
                         <div className="flex gap-2">
                           <Button onClick={() => openSubmit(a)}>Submit</Button>
-                          {hasSubmission && <Button variant="secondary" onClick={viewSubmission}>View Submission</Button>}
+                          <Button variant="secondary" onClick={viewSubmission}>View Submission</Button>
                         </div>
                       </div>
                     );

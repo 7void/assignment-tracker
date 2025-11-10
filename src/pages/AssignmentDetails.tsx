@@ -49,7 +49,7 @@ export const AssignmentDetails: React.FC = () => {
     setSaving(true);
     setError(null);
     try {
-      await gradeSubmission(accessToken, id, selectedStudent, grade, feedback);
+  await gradeSubmission(accessToken, id, selectedStudent, grade, feedback);
       setGradeOpen(false);
       refresh();
     } catch (e: any) {

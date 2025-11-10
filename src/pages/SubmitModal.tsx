@@ -16,10 +16,11 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({ open, onOpenChange, as
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { userId, token } = useAuth();
+  const { userId, token, accessToken } = useAuth();
 
   const handleUpload = async () => {
-    if (!file) return;
+  if (!file) return;
+  if (!assignmentId) { setError('Missing assignment id'); return; }
     setUploading(true);
     setError(null);
     try {
@@ -46,8 +47,10 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({ open, onOpenChange, as
 
       const { url: signedUrl, key } = await getUploadUrl(folder, filename, mime, token);
       await putFile(signedUrl, file);
-      if (userId) {
-        await recordSubmission(assignmentId, userId, key);
+      if (userId && accessToken) {
+        // eslint-disable-next-line no-console
+        console.log('[DEBUG] SubmitModal calling recordSubmission', { assignmentId, userId, key });
+        await recordSubmission(accessToken, assignmentId, userId, key);
       }
       onOpenChange(false);
       setFile(null);

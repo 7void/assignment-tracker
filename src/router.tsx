@@ -5,6 +5,7 @@ import { Login } from './pages/Login';
 import { StudentDashboard } from './pages/StudentDashboard';
 import { TeacherDashboard } from './pages/TeacherDashboard';
 import { AssignmentDetails } from './pages/AssignmentDetails';
+import { Calendar } from './pages/Calendar';
 
 const Protected: React.FC<{ children: React.ReactNode; role?: 'student' | 'teacher' }>= ({ children, role }) => {
   const { token, isStudent, isTeacher } = useAuth();
@@ -19,7 +20,8 @@ export const AppRouter: React.FC = () => {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<Login />} />
-        <Route path="/student" element={<Protected role="student"><StudentDashboard /></Protected>} />
+  <Route path="/student" element={<Protected role="student"><StudentDashboard /></Protected>} />
+  <Route path="/calendar" element={<Protected role="student"><Calendar /></Protected>} />
         <Route path="/teacher" element={<Protected role="teacher"><TeacherDashboard /></Protected>} />
         <Route path="/assignment/:id" element={<Protected role="teacher"><AssignmentDetails /></Protected>} />
         <Route path="*" element={<Navigate to="/" replace />} />

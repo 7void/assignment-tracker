@@ -1,18 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { listAssignments, createAssignment, getDownloadUrl } from '../api';
+import { listAssignments, createAssignment, getDownloadUrl, getUploadUrl, putFile } from '../api';
+import { Link } from 'react-router-dom';
 import type { Assignment } from '../api';
 import { Button } from '../components/Button';
-import { Link } from 'react-router-dom';
 
 // using Assignment type from api (includes optional fileKey)
 
 export const TeacherDashboard: React.FC = () => {
-  const { accessToken, logout } = useAuth();
+  const { accessToken, token, logout } = useAuth();
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [dueDate, setDueDate] = useState('');
+  const [file, setFile] = useState<File | null>(null);
   const [creating, setCreating] = useState(false);
   const [openCreate, setOpenCreate] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,10 +31,42 @@ export const TeacherDashboard: React.FC = () => {
     setCreating(true);
     setError(null);
     try {
-      await createAssignment(accessToken, { title, description, dueDate: dueDate || undefined });
+      // Ensure a file is selected
+      if (!file) {
+        throw new Error('Please select a file for the assignment.');
+      }
+
+      // Prepare upload
+      const filename = (file.name || '').trim() || `assignment-${Date.now()}`;
+      const mime = (file.type || '').trim() || 'application/octet-stream';
+      // [DEBUG]
+      // eslint-disable-next-line no-console
+      console.log('[DEBUG] Teacher handleCreate start', { title, dueDate, filename, mime, hasFile: !!file });
+
+      if (!token) throw new Error('Missing ID token for upload.');
+
+      // Request signed URL for assignments folder
+      const { url: signedUrl, key } = await getUploadUrl('assignments', filename, mime, token);
+      // [DEBUG]
+      // eslint-disable-next-line no-console
+      console.log('[DEBUG] Received upload-url', { key, signedUrl: signedUrl?.slice(0, 80) + '…' });
+
+      // Upload the file
+      await putFile(signedUrl, file);
+      // [DEBUG]
+      // eslint-disable-next-line no-console
+      console.log('[DEBUG] Upload completed', { key });
+
+      // Create assignment with required fields { userId, title, dueDate, s3Key }
+      // userId is injected in api.ts; pass title, dueDate, s3Key
+      // [DEBUG]
+      // eslint-disable-next-line no-console
+      console.log('[DEBUG] Creating assignment with payload', { title, dueDate: dueDate || undefined, s3Key: key });
+      await createAssignment(accessToken, { title, dueDate: dueDate || undefined, s3Key: key });
       setTitle('');
       setDescription('');
       setDueDate('');
+      setFile(null);
       setOpenCreate(false);
       refresh();
     } catch (e: any) {
@@ -66,10 +99,10 @@ export const TeacherDashboard: React.FC = () => {
                 <span className="material-symbols-outlined">description</span>
                 <p className="text-sm font-medium">Assignments</p>
               </a>
-              <a className="flex items-center gap-3 rounded-lg px-3 py-2 text-[#616f89] hover:bg-black/5 transition-colors" href="#">
-                <span className="material-symbols-outlined">group</span>
-                <p className="text-sm font-medium">Students</p>
-              </a>
+              <Link className="flex items-center gap-3 rounded-lg px-3 py-2 text-[#616f89] hover:bg-black/5 transition-colors" to="/calendar">
+                <span className="material-symbols-outlined">calendar_month</span>
+                <p className="text-sm font-medium">Calendar</p>
+              </Link>
               <a className="flex items-center gap-3 rounded-lg px-3 py-2 text-[#616f89] hover:bg-black/5 transition-colors" href="#">
                 <span className="material-symbols-outlined">grade</span>
                 <p className="text-sm font-medium">Grading</p>
@@ -236,6 +269,14 @@ export const TeacherDashboard: React.FC = () => {
               <label className="text-sm font-medium">Title<input className="mt-1 border rounded px-3 py-2 w-full" value={title} onChange={(e)=>setTitle(e.target.value)} required /></label>
               <label className="text-sm font-medium">Description<input className="mt-1 border rounded px-3 py-2 w-full" value={description} onChange={(e)=>setDescription(e.target.value)} /></label>
               <label className="text-sm font-medium">Due Date<input className="mt-1 border rounded px-3 py-2 w-full" type="datetime-local" value={dueDate} onChange={(e)=>setDueDate(e.target.value)} /></label>
+              <label className="text-sm font-medium">Assignment File
+                <input
+                  className="mt-1 border rounded px-3 py-2 w-full"
+                  type="file"
+                  onChange={(e)=> setFile(e.currentTarget.files?.[0] || null)}
+                  required
+                />
+              </label>
               <div className="flex justify-end gap-2 mt-2">
                 <Button variant="secondary" type="button" onClick={()=>setOpenCreate(false)}>Cancel</Button>
                 <Button type="submit" disabled={creating}>{creating ? 'Creating...' : 'Create'}</Button>
