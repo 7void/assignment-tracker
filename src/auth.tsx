@@ -115,16 +115,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             reject(err);
           },
 
-          newPasswordRequired: (userAttributes) => {
+          newPasswordRequired: (userAttributes: Record<string, any>, requiredAttributes?: string[]) => {
             if (!newPassword) {
               setLoading(false);
               reject(new Error("NEW_PASSWORD_REQUIRED"));
               return;
             }
 
-            delete (userAttributes as any).email_verified;
+            // Cognito returns all userAttributes; sending immutable ones (like email) causes errors.
+            // Only send attributes that Cognito explicitly requires, and strip known immutable ones.
+            const IMMUTABLE = new Set([
+              'email', 'email_verified', 'phone_number', 'phone_number_verified'
+            ]);
 
-            user.completeNewPasswordChallenge(newPassword, userAttributes, {
+            let attrsToSend: Record<string, any> = {};
+            if (Array.isArray(requiredAttributes) && requiredAttributes.length > 0) {
+              // requiredAttributes sometimes come prefixed with 'userAttributes.'
+              for (const rawKey of requiredAttributes) {
+                const key = rawKey.replace(/^userAttributes\./, '');
+                if (!IMMUTABLE.has(key) && userAttributes && userAttributes[key] != null) {
+                  attrsToSend[key] = userAttributes[key];
+                }
+              }
+            }
+            // If nothing is required, pass an empty object to avoid accidental immutable updates
+            user.completeNewPasswordChallenge(newPassword, attrsToSend, {
               onSuccess: (session: CognitoUserSession) => {
                 const id = session.getIdToken().getJwtToken();
                 const access = session.getAccessToken().getJwtToken();
