@@ -92,33 +92,27 @@ export const TeacherDashboard: React.FC = () => {
               <div className="size-8 text-[#2b6cee]">
                 <span className="material-symbols-outlined">school</span>
               </div>
-              <h2 className="text-lg font-bold tracking-[-0.015em]">EduTrack</h2>
+              <h2 className="text-lg font-bold tracking-[-0.015em]">Academia</h2>
             </div>
             <div className="flex flex-col gap-2 mt-4">
-              <a className="flex items-center gap-3 rounded-lg bg-[#2b6cee]/10 px-3 py-2 text-[#2b6cee]" href="#">
+              <Link className="flex items-center gap-3 rounded-lg bg-[#2b6cee]/10 px-3 py-2 text-[#2b6cee]" to="/teacher">
                 <span className="material-symbols-outlined">description</span>
                 <p className="text-sm font-medium">Assignments</p>
-              </a>
-              <Link className="flex items-center gap-3 rounded-lg px-3 py-2 text-[#616f89] hover:bg-black/5 transition-colors" to="/calendar">
-                <span className="material-symbols-outlined">calendar_month</span>
-                <p className="text-sm font-medium">Calendar</p>
               </Link>
-              <a className="flex items-center gap-3 rounded-lg px-3 py-2 text-[#616f89] hover:bg-black/5 transition-colors" href="#">
-                <span className="material-symbols-outlined">grade</span>
-                <p className="text-sm font-medium">Grading</p>
-              </a>
+              <Link className="flex items-center gap-3 rounded-lg px-3 py-2 text-[#616f89] hover:bg-black/5 transition-colors" to="/teacher/students">
+                <span className="material-symbols-outlined">group</span>
+                <p className="text-sm font-medium">Students</p>
+              </Link>
             </div>
           </div>
           <div className="flex flex-col gap-2">
-            <a className="flex items-center gap-3 rounded-lg px-3 py-2 text-[#616f89] hover:bg-black/5 transition-colors" href="#">
-              <span className="material-symbols-outlined">settings</span>
-              <p className="text-sm font-medium">Settings</p>
-            </a>
-            <div className="flex gap-3 border-t border-[#e2e8f0] pt-4 mt-2">
-              <div className="bg-center bg-no-repeat aspect-square bg-cover rounded-full size-10" style={{backgroundImage:'url(https://lh3.googleusercontent.com/aida-public/AB6AXuCoAthUAAhApjIBhyP4i8jz84kfSwTJsCgftnLrBwS6_2OcqsDeMBz_bSQil9uRH1BqdU6nI462WuncOtpmgeyBNJpI0TFI6Zh9JKJGoo6frerPjbmGI0lSvGbzsxCJ86UP4OLx-FzhFTQHve3MnhudNXdWNVit9F1iKBes0PJPUKKD86WCMCMbPSfi4HqOfU2FyKP5Spf2x7L5j_1BfzuFv-6HJKlvocFnMvgCrQk9ntPWg9xWkZ18zKZfgvl5DsXTIhLs38SeL3s)'}} />
+            <div className="flex items-center gap-3 border-t border-[#e2e8f0] pt-4 mt-2">
+              <div className="flex items-center justify-center rounded-full size-10 bg-[#f6f6f8] text-[#616f89]">
+                <span className="material-symbols-outlined">account_circle</span>
+              </div>
               <div className="flex flex-col">
-                <h1 className="text-base font-medium">Mr. Harrison</h1>
-                <p className="text-sm text-[#616f89]">Science Teacher</p>
+                <h1 className="text-base font-medium">Teacher</h1>
+                <p className="text-sm text-[#616f89]">Logged In</p>
               </div>
             </div>
           </div>
@@ -139,14 +133,7 @@ export const TeacherDashboard: React.FC = () => {
               </div>
             </label>
           </div>
-          <div className="flex flex-1 justify-end gap-2">
-            <button className="flex items-center justify-center rounded-lg h-10 w-10 hover:bg-black/5 text-[#616f89]">
-              <span className="material-symbols-outlined">notifications</span>
-            </button>
-            <button className="flex items-center justify-center rounded-lg h-10 w-10 hover:bg-black/5 text-[#616f89]">
-              <span className="material-symbols-outlined">chat_bubble</span>
-            </button>
-            <div className="bg-center bg-no-repeat bg-cover rounded-full size-10 ml-2" style={{backgroundImage:'url(https://lh3.googleusercontent.com/aida-public/AB6AXuD1QxRAekFRsQhNiiKakENWn3J8omzMj-xGqSAVuR7-n7aWbU-OjVxxrlwy68PNAzPxh6No5bjq-5sncRkuXIiu-zct7SnO8-i3hghiFE2c2bhppd9_IE3FT6xw8wf_jeuFlfk5jYRUEMMNnSBIluea8xRiKhBTLdr-2_1rHZvDefpxcbzb0_4JfdCv-5Nizn0ZCbETORVuIo5aZ6LDVFfhzeEdH6fhcOvmKLPcuZ_WutaQ4xapg_jKuPPimEpSkDaP-NCHAXcYh0c)'}} />
+          <div className="flex flex-1 justify-end">
             <Button variant="secondary" onClick={logout}>Logout</Button>
           </div>
         </header>
