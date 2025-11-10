@@ -2,6 +2,21 @@ const RAW_API_URL = import.meta.env.VITE_API_URL as string;
 // Ensure no trailing slash on base
 const API_URL = RAW_API_URL.replace(/\/$/, '');
 
+// Derive a human-friendly title from an S3 key like `submissions/Project_Plan.pdf`
+function deriveTitleFromKey(key?: string | null): string | undefined {
+  if (!key) return undefined;
+  try {
+    const last = decodeURIComponent(key).split('/').pop() || '';
+    if (!last) return undefined;
+    const base = last.includes('.') ? last.substring(0, last.lastIndexOf('.')) : last;
+    const pretty = base.replace(/[\-_]+/g, ' ').trim();
+    // Capitalize first letter of each word
+    return pretty.replace(/\b\w/g, (m) => m.toUpperCase());
+  } catch {
+    return undefined;
+  }
+}
+
 // Mask helper for tokens in logs
 function maskToken(tok?: string | null) {
   if (!tok) return '(none)';
@@ -37,6 +52,7 @@ export interface GradeEntry {
   assignmentId: string;
   grade: number;
   feedback?: string;
+  assignmentTitle?: string;
 }
 
 // (Local storage helpers removed — now using backend for data)
@@ -238,10 +254,39 @@ export async function gradeSubmission(
 export async function myGrades(accessToken: string) {
   const studentId = localStorage.getItem('email');
   if (!studentId) return [];
-  const subs = await postJSON<Submission[]>('/submission/of-student', { studentId, userId: studentId }, accessToken);
-  return subs
-    .filter((s) => typeof s.grade === 'number')
-    .map((s) => ({ assignmentId: s.assignmentId, grade: s.grade as number, feedback: s.feedback })) as GradeEntry[];
+  const [subs, assignments] = await Promise.all([
+    submissionsOfStudent(accessToken, studentId),
+    listAssignments(accessToken),
+  ]);
+  const graded = subs.filter((s) => typeof s.grade === 'number');
+  const byId = new Map<string, string>();
+  const byFileKey = new Map<string, { id: string; title: string }>();
+  for (const a of assignments as any[]) {
+    if (a?.id) byId.set(a.id, a.title);
+    const fk = (a as any).fileKey;
+    if (fk) byFileKey.set(fk, { id: a.id, title: a.title });
+  }
+  const result: GradeEntry[] = graded.map((s) => {
+    let id = s.assignmentId;
+    let title = (id && byId.get(id)) || undefined;
+    if (!title && (s as any).fileKey) {
+      const hit = byFileKey.get((s as any).fileKey);
+      if (hit) { id = hit.id; title = hit.title; }
+    }
+    // Fallback: derive from the student's submission key "submissions/<name>.ext"
+    if (!title) {
+      title = deriveTitleFromKey((s as any).fileKey || (s as any).s3Key);
+    }
+    return {
+      assignmentId: id,
+      grade: s.grade as number,
+      feedback: s.feedback,
+      assignmentTitle: title,
+    } as GradeEntry;
+  });
+  // eslint-disable-next-line no-console
+  console.log('[DEBUG] myGrades() joined with assignments', { count: result.length, sample: result.slice(0,3) });
+  return result;
 }
 
 export async function submissionsOfStudent(accessToken: string, studentId: string) {

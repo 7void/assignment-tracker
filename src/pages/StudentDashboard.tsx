@@ -17,6 +17,7 @@ interface GradeEntry {
   assignmentId: string;
   grade: number;
   feedback?: string;
+  assignmentTitle?: string;
 }
 
 export const StudentDashboard: React.FC = () => {
@@ -161,18 +162,12 @@ export const StudentDashboard: React.FC = () => {
               <span className="material-symbols-outlined">calendar_today</span>
               <p className="text-sm font-medium">Calendar</p>
             </Link>
-            <a className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-100" href="#">
-              <span className="material-symbols-outlined">assignment</span>
-              <p className="text-sm font-medium">All Assignments</p>
-            </a>
-            <a className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-100" href="#">
-              <span className="material-symbols-outlined">settings</span>
-              <p className="text-sm font-medium">Settings</p>
-            </a>
           </nav>
           <div className="flex flex-col gap-4 mt-6">
             <div className="flex items-center gap-3">
-              <div className="bg-center bg-no-repeat aspect-square bg-cover rounded-full size-10" style={{backgroundImage:'url(https://lh3.googleusercontent.com/aida-public/AB6AXuBd9r9leZjUwTx0rvJ6VM0_NSGA59md1vwBBKgPgGNIsjmZASZU0Su1jSLoA6LTy2g3sIPIzat1vzNntjk8bwjTG89G0ADBE8wnlsq0x0PrTlCHkY58l2qubjcViAShHDtjwxBJG4f20EwFSPy-0tprD6Sc4lbgvZ07h5zTSxYR5jhn8-lVAtNiDGNcKpZ-f94JgVLLWGuNNDrrA1IarVNIYHfJYc8SlC3QS8-5izootRKScadAcn3haBu_wJSWNchC5NKEWg6v0aA)'}} />
+              <div className="aspect-square rounded-full size-10 bg-[#f1f5f9] flex items-center justify-center text-[#616f89]">
+                <span className="material-symbols-outlined">person</span>
+              </div>
               <div className="flex flex-col">
                 <h1 className="text-base font-medium">Student</h1>
                 <p className="text-sm text-[#616f89]">Logged in</p>
@@ -198,17 +193,6 @@ export const StudentDashboard: React.FC = () => {
 
           {error && <div className="text-red-600 text-sm mb-4">{error}</div>}
 
-          {/* Search */}
-          <div className="mb-8">
-            <label className="flex flex-col min-w-40 h-12 w-full">
-              <div className="flex items-stretch rounded-lg h-full bg-white border border-gray-200">
-                <div className="text-[#616f89] flex items-center justify-center pl-4">
-                  <span className="material-symbols-outlined">search</span>
-                </div>
-                <input className="form-input flex w-full flex-1 rounded-lg text-[#111318] focus:outline-0 focus:ring-0 border-none bg-white h-full placeholder:text-[#616f89] px-4 pl-2 text-base" placeholder="Search for assignments, courses, or files..." />
-              </div>
-            </label>
-          </div>
 
           {/* Grid */}
           <div className="grid grid-cols-1 xl:grid-cols-[2fr,1fr] gap-10">
@@ -259,7 +243,7 @@ export const StudentDashboard: React.FC = () => {
                 <h2 className="text-[22px] font-bold tracking-[-0.015em] mb-4">Recently Graded</h2>
                 <div className="flex flex-col divide-y divide-gray-200">
                   {grades.map((g) => {
-                    const title = assignmentTitleById[g.assignmentId] || g.assignmentId;
+                    const title = g.assignmentTitle || assignmentTitleById[g.assignmentId] || g.assignmentId;
                     return (
                       <div key={g.assignmentId} className="flex gap-4 py-4 justify-between items-center">
                         <div className="flex items-center gap-4">

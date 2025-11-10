@@ -69,20 +69,17 @@ export const Calendar: React.FC = () => {
               <span className="material-symbols-outlined" style={{fontVariationSettings: '"FILL" 1'}}>calendar_month</span>
               <p className="text-sm font-medium">Calendar</p>
             </a>
-            <a className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-100" href="#">
-              <span className="material-symbols-outlined">book</span>
-              <p className="text-sm font-medium">Courses</p>
-            </a>
-            <a className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-100" href="#">
-              <span className="material-symbols-outlined">task_alt</span>
-              <p className="text-sm font-medium">Tasks</p>
-            </a>
-            <a className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-100" href="#">
-              <span className="material-symbols-outlined">settings</span>
-              <p className="text-sm font-medium">Settings</p>
-            </a>
           </nav>
           <div className="flex flex-col gap-4 mt-6">
+            <div className="flex items-center gap-3">
+              <div className="aspect-square rounded-full size-10 bg-[#f1f5f9] flex items-center justify-center text-[#616f89]">
+                <span className="material-symbols-outlined">person</span>
+              </div>
+              <div className="flex flex-col">
+                <h1 className="text-base font-medium">Student</h1>
+                <p className="text-sm text-[#616f89]">Logged in</p>
+              </div>
+            </div>
             <button onClick={logout} className="flex w-full items-center justify-center rounded-lg h-10 px-4 bg-[#2b6cee] text-white text-sm font-bold hover:bg-[#2b6cee]/90">
               <span className="truncate">Log Out</span>
             </button>
@@ -97,26 +94,7 @@ export const Calendar: React.FC = () => {
             <h1 className="text-2xl font-bold">Calendar</h1>
             <p className="text-sm text-[#616f89]">Keep track of your assignment deadlines.</p>
           </div>
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 items-center justify-center rounded-lg bg-white border border-gray-200 p-1">
-              <label className="flex cursor-pointer h-full items-center justify-center rounded px-3 has-[:checked]:bg-[#2b6cee] has-[:checked]:text-white text-sm text-[#616f89]">
-                <span>Month</span>
-                <input defaultChecked className="invisible w-0" type="radio" name="view" value="Month" />
-              </label>
-              <label className="flex cursor-pointer h-full items-center justify-center rounded px-3 has-[:checked]:bg-[#2b6cee] has-[:checked]:text-white text-sm text-[#616f89]">
-                <span>Week</span>
-                <input className="invisible w-0" type="radio" name="view" value="Week" />
-              </label>
-              <label className="flex cursor-pointer h-full items-center justify-center rounded px-3 has-[:checked]:bg-[#2b6cee] has-[:checked]:text-white text-sm text-[#616f89]">
-                <span>Day</span>
-                <input className="invisible w-0" type="radio" name="view" value="Day" />
-              </label>
-            </div>
-            <button className="flex min-w-[84px] items-center justify-center gap-2 rounded-lg h-10 px-4 bg-[#2b6cee] text-white text-sm font-bold hover:bg-[#2b6cee]/90">
-              <span className="material-symbols-outlined">add</span>
-              <span className="truncate">Add New Assignment</span>
-            </button>
-          </div>
+          {/* Top-right controls removed: Month/Week/Day toggles and Add Assignment */}
         </header>
 
         <div className="flex gap-6 mt-4 overflow-hidden">
